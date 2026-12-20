@@ -20,7 +20,11 @@ class AskPlan(BaseModel):
     metric: Metric = "roas"
     channels: list[str] = Field(default_factory=list)
     days: int = 28
-    worst_first: bool = False
+    worst_first: bool = Field(
+        default=False,
+        description="For rankings: true when the question asks for the bad end of the list. The "
+        "lowest cost per order is the good end, the lowest ROAS the bad one.",
+    )
 
 
 SYSTEM = f"""You turn a question about a shop's advertising into a report plan.
@@ -67,14 +71,18 @@ INTENT_WORDS: tuple[tuple[Intent, str], ...] = (
     ("forecast", r"forecast|predict|expect|mature|late orders|will (?:we|it)|توقع|المتوقع|ستكون"),
     (
         "ranking",
-        r"best|worst|top|highest|lowest|cheap|expensive|compare|which|waste|"
+        r"best|worst|top|highest|lowest|the most|the least|cheap|expensive|compare|which|waste|"
         r"أفضل|افضل|أسوأ|اسوأ|أعلى|أقل|أي قناة|اي قناة",
     ),
 )
 METRIC_WORDS: tuple[tuple[Metric, str], ...] = (
-    ("cost_per_order", r"cost per|\bcpa\b|\bcac\b|cost of (?:an )?order|تكلفة الطلب|تكلفة كل"),
+    (
+        "cost_per_order",
+        r"cost per|\bcpa\b|\bcac\b|cost of (?:an )?order|expensive|cheap|"
+        r"تكلفة الطلب|تكلفة كل|أرخص|ارخص|أغلى|اغلى",
+    ),
     ("roas", r"roas|return|profit|waste|العائد|عائد"),
-    ("revenue", r"revenue|sales|sold|income|الإيراد|ايراد|إيراد|المبيعات|مبيعات"),
+    ("revenue", r"revenue|sales|\bsell\b|sold|income|\bearn|الإيراد|ايراد|إيراد|المبيعات|مبيعات"),
     ("spend", r"spen[dt]|cost|نفق|نفاق|صرف"),
     ("orders", r"orders?|purchases?|conversions?|طلبات|الطلبات"),
 )
@@ -85,7 +93,23 @@ UNITS = {
 }
 TWO = {"يومين": 2, "أسبوعين": 14, "اسبوعين": 14, "شهرين": 56}  # the Arabic dual
 PERIODS = "|".join(UNITS)
-WORST = r"worst|lowest|waste|least|bad|expensive|أسوأ|اسوأ|أقل|اقل"
+HOW_ARE_WE = (
+    r"how (?:are|is|did|have|was|were)\b.*\b(?:we|our|it going|things|business|shop|store|ads)\b|"
+    r"كيف.*(?:أدا|ادا|كنا|نحن|متجر|إعلانات|اعلانات|الأمور|الامور|الوضع)"
+)
+# "Worst" names the bad end of a list, "lowest" the end with small numbers. For costs they differ.
+WORST = r"worst|waste|\bbad\b|(?<!least )expensive|أسوأ|اسوأ|أغلى|اغلى"
+LOW = r"lowest|least|smallest|أقل|اقل|أدنى|ادنى"
+HIGH = r"highest|\bmost\b|biggest|largest|أعلى|اعلى|أكثر|اكثر|أكبر|اكبر"
+
+
+def _worst_first(text: str, metric: Metric) -> bool:
+    low_is_good = metric == "cost_per_order"
+    if re.search(WORST, text):
+        return True
+    if re.search(LOW, text):
+        return not low_is_good
+    return low_is_good and re.search(HIGH, text) is not None
 
 
 def _days(text: str) -> int:
@@ -112,13 +136,13 @@ def plan_by_rules(question: str) -> AskPlan:
     if intent in (None, "ranking") and channels:
         intent = "channel"
     if intent is None:
-        intent = "summary" if metric or re.search(r"how (?:are|is|did)|كيف", text) else "unknown"
+        intent = "summary" if metric or re.search(HOW_ARE_WE, text) else "unknown"
     return AskPlan(
         intent=intent,
         metric=metric or "roas",
         channels=channels,
         days=_days(text),
-        worst_first=bool(re.search(WORST, text)),
+        worst_first=_worst_first(text, metric or "roas"),
     )
 
 

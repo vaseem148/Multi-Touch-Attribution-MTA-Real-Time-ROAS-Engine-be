@@ -281,8 +281,18 @@ async def test_answers_come_from_the_reports(demo: Demo) -> None:
     assert arabic["facts"][0]["value"] == pytest.approx(min(roas.values()))
     assert "آخر 28 يومًا" in arabic["answer"]
 
+    cost = {r["channel"]: r["costPerOrder"] for r in table["rows"] if r["channel"] in roas}
+    for end, best in (("lowest", min), ("highest", max)):
+        found = await demo.post(
+            "/ask", {"question": f"Which channel has the {end} cost per order?"}
+        )
+        assert found["facts"][0]["value"] == pytest.approx(best(cost.values()))
+        assert f"has the {end} cost per order" in found["answer"]
+
     for text_, intent in (
         ("Why did ROAS change last week?", "why_change"),
+        ("How much did we sell last week?", "summary"),
+        ("How is the weather?", "unknown"),
         ("How many orders do the platforms claim?", "claims"),
         ("Where should I invest more budget?", "budget"),
         ("What do you expect for last week?", "forecast"),
@@ -291,6 +301,28 @@ async def test_answers_come_from_the_reports(demo: Demo) -> None:
     ):
         locale = "en" if text_.isascii() else "ar"
         assert (await demo.post("/ask", {"question": text_, "locale": locale}))["intent"] == intent
+
+
+def test_lowest_is_not_always_worst() -> None:
+    for question, metric, worst_first in (
+        ("Which channel has the lowest ROAS?", "roas", True),
+        ("Which channel has the highest ROAS?", "roas", False),
+        ("Which channel has the lowest cost per order?", "cost_per_order", False),
+        ("Which channel has the highest CPA?", "cost_per_order", True),
+        ("What is the worst cost per order?", "cost_per_order", True),
+        ("Which channel is the most expensive?", "cost_per_order", True),
+        ("Which channel is the cheapest?", "cost_per_order", False),
+        ("Which channel is the least expensive?", "cost_per_order", False),
+        ("Which channel wastes the most money?", "roas", True),
+        ("Which channel sold the least?", "revenue", True),
+        ("ما القناة الأقل في تكلفة الطلب؟", "cost_per_order", False),
+        ("أي قناة لها أعلى تكلفة الطلب؟", "cost_per_order", True),
+        ("أي قناة لها أقل عائد؟", "roas", True),
+    ):
+        plan = plan_by_rules(question)
+        assert (plan.intent, plan.metric, plan.worst_first) == ("ranking", metric, worst_first), (
+            question
+        )
 
 
 class FakeClaude:
