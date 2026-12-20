@@ -1,0 +1,108 @@
+[project]
+name = "nisba-api"
+version = "1.0.0"
+description = "Nisba API: multi-touch attribution and a real-time ROAS engine with ground-truth evaluation"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115.6",
+    "uvicorn[standard]>=0.34.0",
+    "pydantic>=2.10.4",
+    "pydantic-settings>=2.7.1",
+    "email-validator>=2.2.0",
+    "sqlalchemy[asyncio]>=2.0.36",
+    "asyncpg>=0.30.0",
+    "alembic>=1.14.0",
+    "argon2-cffi>=23.1.0",
+    "pyjwt>=2.10.1",
+    "structlog>=24.4.0",
+    "prometheus-client>=0.21.1",
+    "python-multipart>=0.0.20",
+    "numpy>=2.1.0",
+    "httpx>=0.28.1",
+    "cryptography>=44.0.0",
+    "anthropic>=2.22",
+]
+
+[dependency-groups]
+dev = [
+    "pgserver>=0.1.4",
+    "pytest>=8.3.4",
+    "pytest-asyncio>=0.25.0",
+    "pytest-cov>=6.0.0",
+    "hypothesis>=6.123.0",
+    "websockets>=14.1",
+    "ruff>=0.8.4",
+    "mypy>=1.14.0",
+    "asyncpg-stubs>=0.30.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["migrations/versions"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "SIM", "C4", "DTZ", "ASYNC", "PT", "RUF", "S", "PL", "PERF"]
+ignore = [
+    "PLR0913", # services take explicit keyword arguments on purpose
+    "PLR0917", # FastAPI endpoints receive many injected dependencies
+    "S101",    # asserts state invariants for the type checker; user input is validated explicitly
+    "PLR2004", # magic numbers are fine in domain rules, statistics and tests
+    "PLR0911",
+    "PLR0912",
+    "PLR0915",
+    "RUF001",  # Arabic text in rules, templates and seed data
+    "RUF002",
+    "RUF003",
+    "S311",    # random is used for the deterministic market simulator, never for secrets
+    "PLC0415", # lazy imports are intentional (pgserver, simulator)
+    "N803",    # statistics code uses conventional single-letter names (X, S)
+    "N806",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["E501", "PT018", "S101", "S104", "S105", "S106", "PLR2004", "S608"]
+"scripts/**" = ["E402", "E501", "S101", "T201", "S105", "S106", "S310"]
+"app/seed/**" = ["S105", "S106", "E501"]
+"app/sim/**" = ["E501"]
+"app/content/**" = ["E501"]
+"app/ai/**" = ["E501"]
+"migrations/**" = ["E501"]
+"app/core/errors.py" = ["N818"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+warn_unreachable = true
+
+[[tool.mypy.overrides]]
+module = ["pgserver.*"]
+ignore_missing_imports = true
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+addopts = "-ra"
+filterwarnings = ["ignore::DeprecationWarning:pgserver.*"]
+
+[tool.coverage.run]
+source = ["app"]
+concurrency = ["greenlet", "thread"] # SQLAlchemy runs async queries inside greenlets
+omit = ["app/seed/*", "app/core/embedded_pg.py"]

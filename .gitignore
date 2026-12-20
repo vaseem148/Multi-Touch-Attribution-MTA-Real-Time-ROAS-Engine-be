@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+/.venv/
+*.egg-info/
+/build/
+/dist/
+
+# Tool caches
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.coverage
+/htmlcov/
+
+# Local data: the embedded PostgreSQL cluster
+/.pgdata*/
+
+# Secrets (the template stays in git)
+.env
+.env.*
+!.env.example
+
+# Editors / OS
+.idea/
+.vscode/
+*.log
+.DS_Store
+Thumbs.db
