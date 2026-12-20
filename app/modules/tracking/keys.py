@@ -26,6 +26,21 @@ def create_public_key(session: AsyncSession, workspace_id: uuid.UUID, *, name: s
     return key
 
 
+async def shop_key(session: AsyncSession, workspace_id: uuid.UUID) -> ApiKey | None:
+    """The oldest public key: the pages of the demo shop use it."""
+    key: ApiKey | None = await session.scalar(
+        select(ApiKey)
+        .where(
+            ApiKey.workspace_id == workspace_id,
+            ApiKey.kind == "public",
+            ApiKey.revoked_at.is_(None),
+        )
+        .order_by(ApiKey.created_at)
+        .limit(1)
+    )
+    return key
+
+
 def create_secret_key(
     session: AsyncSession, settings: Settings, workspace_id: uuid.UUID, *, name: str
 ) -> tuple[ApiKey, str]:

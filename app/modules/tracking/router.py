@@ -25,6 +25,7 @@ from app.modules.tracking.keys import (
     create_public_key,
     create_secret_key,
     find_key,
+    shop_key,
 )
 from app.modules.tracking.models import ApiKey, ChannelRule
 from app.modules.workspaces.access import require_workspace, workspace_now
@@ -249,10 +250,12 @@ async def revoke_key(
     workspace_id: uuid.UUID, key_id: uuid.UUID, user: AuthUser, session: SessionDep
 ) -> OkResponse:
     async with session.begin():
-        await require_workspace(session, workspace_id, user.id, Role.OWNER)
+        ws, _ = await require_workspace(session, workspace_id, user.id, Role.OWNER, lock=True)
         key = await session.get(ApiKey, key_id)
         if key is None or key.workspace_id != workspace_id:
             raise NotFound("Key")
+        if ws.is_simulated and key is await shop_key(session, workspace_id):
+            raise AppError("DEMO_ONLY", "The demo shop runs on this key", 409)
         key.revoked_at = key.revoked_at or utcnow()
     return OkResponse()
 

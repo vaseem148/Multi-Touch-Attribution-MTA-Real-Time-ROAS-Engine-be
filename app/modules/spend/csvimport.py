@@ -36,7 +36,9 @@ COLUMNS: dict[str, tuple[str, ...]] = {
         "revenue",
     ),
 }
-NUMBER = re.compile(r"-?\d[\d.]*")
+# A currency may stand next to an amount: "AED 5", "5 USD", "US$5", "د.إ 5". One letter is a typo.
+CURRENCY = r"(?:[A-Za-z]{2,4}\.?|[A-Za-z]{0,3}\$|(?!\d)[^\x00-\x7F][^\d\s-]{0,4})?"
+AMOUNT = re.compile(rf"{CURRENCY}\s*(-?(?:\d+(?:\.\d*)?|\.\d+))\s*{CURRENCY}")
 
 
 @dataclass
@@ -75,17 +77,17 @@ def _find_columns(lines: list[list[str]]) -> tuple[int, dict[str, int]]:
 
 
 def _number(cell: str, decimal_comma: bool = False) -> Decimal:
-    """ "AED 1,234.50" -> 1234.50; empty cells and "--" are zero."""
-    text = cell.replace("\u00a0", "").strip()
+    """ "AED 1,234.50" -> 1234.50; empty cells and "--" are zero. Nothing is guessed."""
+    text = re.sub(r"(?<=\d)\s(?=\d)", "", cell.strip())
     if decimal_comma:  # 1.234,50
         text = text.replace(".", "").replace(",", ".")
     text = text.replace(",", "")
     if text in ("", "-", "--", "—"):
         return Decimal(0)
-    match = NUMBER.search(text)
+    match = AMOUNT.fullmatch(text)
     if match is None:
         raise ValueError(f"not a number: {cell[:30]}")
-    value = Decimal(match.group())
+    value = Decimal(match.group(1))
     if not 0 <= value <= Decimal(10) ** 12:
         raise ValueError(f"out of range: {cell[:30]}")
     return value

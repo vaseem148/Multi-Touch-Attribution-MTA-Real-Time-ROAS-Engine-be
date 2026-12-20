@@ -5,6 +5,7 @@ import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -15,6 +16,7 @@ from sqlalchemy import select, text
 from app.core.config import Settings
 from app.core.db import Database
 from app.core.jobs import JobRunner
+from app.modules.spend import csvimport
 from app.modules.spend.meta import HOURLY
 from app.modules.spend.models import Connector
 from app.tasks import register_tasks
@@ -119,6 +121,30 @@ async def test_exports_differ_in_language_and_numbers(
     body = found.json()
     assert (body["errors"], body["spend"]) == ([], spend)
     assert body["campaigns"][0]["channel"] == channel
+
+
+@pytest.mark.parametrize(
+    ("cell", "value"),
+    [
+        ("1234.5", "1234.5"),
+        ("AED 1,234.50", "1234.50"),
+        ("1,234.50 USD", "1234.50"),
+        ("US$12", "12"),
+        ("$ .5", "0.5"),
+        ("د.إ 90", "90"),
+        ("٩٠ د.إ", "90"),
+        ("1 234", "1234"),
+        (" -- ", "0"),
+    ],
+)
+def test_amounts_are_read_with_their_currency(cell: str, value: str) -> None:
+    assert csvimport._number(cell) == Decimal(value)
+
+
+@pytest.mark.parametrize("cell", ["12x", "x12", "1.5K", "1.2.3", "-5", "(5)", "12 %", "5-6", "n/a"])
+def test_an_amount_is_never_guessed(cell: str) -> None:
+    with pytest.raises(ValueError, match=r"not a number|out of range"):
+        csvimport._number(cell)
 
 
 async def test_bad_lines_are_listed_and_bad_files_refused(

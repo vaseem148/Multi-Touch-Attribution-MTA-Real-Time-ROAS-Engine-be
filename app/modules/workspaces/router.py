@@ -21,6 +21,7 @@ from app.modules.workspaces.access import require_workspace, workspace_now
 from app.modules.workspaces.models import Membership, Role, Workspace
 
 router = APIRouter(tags=["workspaces"], responses=ERROR_RESPONSES)
+DEMO_DOMAIN = "@nisba.demo"  # the accounts of app/seed/runner.py
 
 
 class WorkspaceOut(ApiModel):
@@ -214,6 +215,12 @@ async def _owner_count(session: Any, workspace_id: uuid.UUID) -> int:
     )
 
 
+async def _keep_demo_account(session: Any, ws: Workspace, user_id: uuid.UUID) -> None:
+    """Everybody can sign in as the owner of the demo, and the next visitor wants to as well."""
+    if ws.is_simulated and (await session.get_one(User, user_id)).email.endswith(DEMO_DOMAIN):
+        raise AppError("DEMO_ONLY", "The demo accounts cannot be changed", 409)
+
+
 @router.patch("/workspaces/{workspace_id}/members/{user_id}", response_model=OkResponse)
 async def change_role(
     workspace_id: uuid.UUID,
@@ -223,7 +230,7 @@ async def change_role(
     session: SessionDep,
 ) -> OkResponse:
     async with session.begin():
-        await require_workspace(session, workspace_id, user.id, Role.OWNER, lock=True)
+        ws, _ = await require_workspace(session, workspace_id, user.id, Role.OWNER, lock=True)
         membership = await session.scalar(
             select(Membership).where(
                 Membership.workspace_id == workspace_id, Membership.user_id == user_id
@@ -231,6 +238,7 @@ async def change_role(
         )
         if membership is None:
             raise NotFound("Member")
+        await _keep_demo_account(session, ws, user_id)
         if (
             membership.role == Role.OWNER
             and data.role != Role.OWNER
@@ -246,7 +254,7 @@ async def remove_member(
     workspace_id: uuid.UUID, user_id: uuid.UUID, user: AuthUser, session: SessionDep
 ) -> OkResponse:
     async with session.begin():
-        await require_workspace(session, workspace_id, user.id, Role.OWNER, lock=True)
+        ws, _ = await require_workspace(session, workspace_id, user.id, Role.OWNER, lock=True)
         membership = await session.scalar(
             select(Membership).where(
                 Membership.workspace_id == workspace_id, Membership.user_id == user_id
@@ -254,6 +262,7 @@ async def remove_member(
         )
         if membership is None:
             raise NotFound("Member")
+        await _keep_demo_account(session, ws, user_id)
         if membership.role == Role.OWNER and await _owner_count(session, workspace_id) <= 1:
             raise Conflict("LAST_OWNER", "A workspace needs at least one owner.")
         await session.execute(

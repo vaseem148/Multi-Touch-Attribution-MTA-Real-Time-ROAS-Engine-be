@@ -21,7 +21,7 @@ from app.modules.analytics.reports import own_journey
 from app.modules.analytics.schemas import OwnJourneyOut
 from app.modules.auth.deps import AuthUser, LimiterDep, SettingsDep
 from app.modules.tracking.collect import TOKEN
-from app.modules.tracking.models import ApiKey
+from app.modules.tracking.keys import shop_key
 from app.modules.workspaces.access import (
     require_workspace,
     workspace_moment,
@@ -192,16 +192,11 @@ async def _shop(session: SessionDep) -> Workspace:
 @router.get("/shop", response_model=ShopOut)
 async def shop(session: SessionDep) -> ShopOut:
     ws = await _shop(session)
-    key = await session.scalar(
-        select(ApiKey.public_id)
-        .where(ApiKey.workspace_id == ws.id, ApiKey.kind == "public", ApiKey.revoked_at.is_(None))
-        .order_by(ApiKey.created_at)
-        .limit(1)
-    )
+    key = await shop_key(session, ws.id)
     return ShopOut(
         name=ws.name,
         currency=ws.currency,
-        public_key=key or "",
+        public_key=key.public_id if key else "",
         products=[
             ProductOut(
                 key=p.key,

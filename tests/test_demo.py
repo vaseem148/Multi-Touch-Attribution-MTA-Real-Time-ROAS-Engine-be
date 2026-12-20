@@ -572,6 +572,23 @@ async def test_viewers_can_look_but_not_touch(demo: Demo) -> None:
         assert refused.status_code == 403, (path, refused.text)
 
 
+async def test_a_visitor_cannot_break_the_demo_for_the_next_one(demo: Demo) -> None:
+    members = {m["email"]: m["userId"] for m in await demo.get("/members")}
+    for email in ("owner@nisba.demo", "analyst@nisba.demo", "viewer@nisba.demo"):
+        url = f"{demo.url}/members/{members[email]}"
+        changed = await demo.client.patch(url, json={"role": "owner"}, headers=demo.owner)
+        removed = await demo.client.delete(url, headers=demo.owner)
+        assert [r.json()["error"]["code"] for r in (changed, removed)] == ["DEMO_ONLY"] * 2
+
+    shop = (await demo.client.get("/api/shop")).json()["publicKey"]
+    other = await demo.post("/keys", {"kind": "public", "name": "Second"}, status=201)
+    keys = {k["publicId"]: k["id"] for k in await demo.get("/keys")}
+    for key, status in ((shop, 409), (other["key"]["publicId"], 200), (shop, 409)):
+        answer = await demo.client.delete(f"{demo.url}/keys/{keys[key]}", headers=demo.owner)
+        assert answer.status_code == status, answer.text
+    assert (await demo.client.get("/api/shop")).json()["publicKey"] == shop
+
+
 async def test_removing_the_demo_leaves_real_shops_alone(demo: Demo) -> None:
     real = await make_team(demo.db, demo.services.settings)
     assert await remove_demo(demo.db) is True

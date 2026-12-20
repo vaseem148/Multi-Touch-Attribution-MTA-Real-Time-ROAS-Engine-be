@@ -243,7 +243,7 @@ of the usual exports and reports every line that it cannot read.
 
 ## The simulated market
 
-60,000 people in 17 Gulf regions see ads, remember and forget them, search, click, change devices, buy, buy again and return goods.
+60,000 people in 14 Gulf regions see ads, remember and forget them, search, click, change devices, buy, buy again and return goods.
 Ads raise the wish to buy even without a click. Some people would have bought anyway, and retargeting and brand ads mostly reach those.
 Platforms claim orders by their own generous rules. The truth per channel comes from running the same market, with the same random
 numbers, without that channel.
