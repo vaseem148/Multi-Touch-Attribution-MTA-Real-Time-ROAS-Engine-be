@@ -16,6 +16,9 @@ from sqlalchemy import text
 
 from app.core.config import Settings
 from app.core.db import Database
+from app.modules.tracking.collect import CollectIn, browser_events
+from app.modules.workspaces import access
+from app.modules.workspaces.models import Workspace
 from app.pipeline.classify import classify, read_visit
 from app.pipeline.ids import normalize_email, normalize_phone
 from app.pipeline.inbox import drain
@@ -320,6 +323,29 @@ async def test_rules_are_checked_and_decide_about_new_visits(
     assert (tried.json()["channel"], tried.json()["why"]) == ("email", "rule")
     without = await client.post(f"{url}/test", headers=team.headers, json={**page, "rules": []})
     assert without.json()["channel"] == "google_generic"
+
+
+def test_visits_keep_their_order_while_the_market_clock_stands(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The browser collects events for a moment: a later visit may have waited for longer."""
+    clock = datetime(2026, 8, 3, 12, tzinfo=UTC)
+    demo = Workspace(currency="AED", is_simulated=True, clock_at=clock)
+    real = datetime(2026, 12, 20, 9, 30, tzinfo=UTC)
+
+    def at(clicked: float, sent: float, shop: Workspace = demo) -> datetime:
+        monkeypatch.setattr(access, "utcnow", lambda: real + timedelta(seconds=sent))
+        seen = _event("visit", "d" * 32, session="s" * 32, url=SHOP)
+        seen["at"], sent_at = int(clicked * 1000) + 10**12, int(sent * 1000) + 10**12
+        data = CollectIn.model_validate({"key": "k", "sentAt": sent_at, "events": [seen]})
+        return browser_events(data, shop, b"key")[0].at
+
+    visits = [at(0, 0), at(0.4, 2), at(2.5, 2.6), at(9, 10)]
+    monkeypatch.setattr(access, "utcnow", lambda: real + timedelta(seconds=11))
+    order = access.workspace_moment(demo)
+    assert visits == sorted(set(visits)) and visits[-1] < order < at(12, 12) < clock
+    assert at(-600, 13) == clock - timedelta(seconds=613) < clock - timedelta(minutes=1) < visits[0]
+    assert at(9, 10, Workspace(currency="AED", is_simulated=False)) == real + timedelta(seconds=9)
 
 
 def test_the_same_person_writes_a_phone_number_in_many_ways() -> None:

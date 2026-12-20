@@ -8,7 +8,7 @@ Non-members get 404 rather than 403, so ids from other workspaces leak nothing.
 """
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -17,6 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import Forbidden, NotFound
 from app.core.timeutil import utcnow
 from app.modules.workspaces.models import ROLE_RANK, Membership, Role, Workspace
+
+MARKET_MOMENT = timedelta(minutes=1)  # shorter than one step of the demo market's clock
+EPOCH = datetime(2000, 1, 1, tzinfo=UTC)
 
 
 def check_role(role: Role, minimum: Role) -> None:
@@ -85,3 +88,16 @@ def workspace_now(workspace: Workspace) -> datetime:
     if workspace.is_simulated and workspace.clock_at is not None:
         return workspace.clock_at
     return utcnow()
+
+
+def workspace_moment(workspace: Workspace, age: timedelta = timedelta(0)) -> datetime:
+    """When something happened that a visitor did `age` ago, on the clock of the workspace.
+
+    The clock of the demo market moves in steps and stands still while nobody watches: all visits
+    between two steps would happen at once, in no order. So the last minute before the clock holds
+    them in their real order: ten milliseconds of real time are one microsecond there."""
+    now = workspace_now(workspace)
+    if not workspace.is_simulated or age > MARKET_MOMENT:
+        return now - age
+    real = (utcnow() - age - EPOCH) // timedelta(milliseconds=10)
+    return now - MARKET_MOMENT + timedelta(microseconds=real) % MARKET_MOMENT

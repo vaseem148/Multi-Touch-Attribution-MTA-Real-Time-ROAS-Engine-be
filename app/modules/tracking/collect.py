@@ -12,7 +12,7 @@ from app.content.currency import CurrencyError, to_minor
 from app.content.regions import REGION_INDEX
 from app.core.errors import AppError
 from app.core.schemas import ApiModel
-from app.modules.workspaces.access import workspace_now
+from app.modules.workspaces.access import workspace_moment, workspace_now
 from app.modules.workspaces.models import Workspace
 from app.pipeline.classify import clean, read_visit
 from app.pipeline.ids import hash_id, identifiers
@@ -124,11 +124,10 @@ def _region(value: str | None) -> str | None:
 
 def browser_events(data: CollectIn, ws: Workspace, key: bytes) -> list[Incoming]:
     """The visitor's clock may be wrong by years, so only the age of an event is taken from it."""
-    now = workspace_now(ws)
     out = []
     for e in data.events:
         age = timedelta(milliseconds=max(0, data.sent_at - e.at))
-        at = now - min(age, OLDEST_BROWSER_EVENT)
+        at = workspace_moment(ws, min(age, OLDEST_BROWSER_EVENT))
         device = hash_id(key, "device", e.device)
         ids = identifiers(key, ws.currency, email=e.email, phone=e.phone, customer=e.customer_id)
         payload: dict[str, object]

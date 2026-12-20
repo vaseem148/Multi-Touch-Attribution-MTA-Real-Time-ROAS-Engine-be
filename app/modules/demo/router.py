@@ -22,7 +22,11 @@ from app.modules.analytics.schemas import OwnJourneyOut
 from app.modules.auth.deps import AuthUser, LimiterDep, SettingsDep
 from app.modules.tracking.collect import TOKEN
 from app.modules.tracking.models import ApiKey
-from app.modules.workspaces.access import require_workspace, workspace_now
+from app.modules.workspaces.access import (
+    require_workspace,
+    workspace_moment,
+    workspace_now,
+)
 from app.modules.workspaces.models import Role, Workspace
 from app.pipeline.ids import hash_id, identifiers
 from app.pipeline.inbox import Incoming, store
@@ -262,7 +266,7 @@ async def checkout(
             workspace_id=ws.id,
             external_id=f"WEB-{secrets.token_hex(4).upper()}",
             lines=lines,
-            created_at=workspace_now(ws),
+            created_at=workspace_moment(ws),
         )
         session.add(order)
         known = data.consent
