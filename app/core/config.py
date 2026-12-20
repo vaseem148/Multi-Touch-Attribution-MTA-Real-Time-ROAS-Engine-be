@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     jwt_secret: str = DEV_JWT_SECRET
     access_token_ttl_seconds: int = 15 * 60
     refresh_token_ttl_days: int = 30
-    refresh_reuse_grace_seconds: int = 15
+    refresh_reuse_grace_seconds: int = 30
     cookie_secure: bool = False
     ws_ticket_ttl_seconds: int = 30
 

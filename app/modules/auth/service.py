@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.db import Database
-from app.core.errors import AppError, Conflict, Unauthorized
+from app.core.errors import Conflict, Unauthorized
 from app.core.security import (
     create_access_token,
     hash_password,
@@ -133,21 +133,21 @@ async def refresh(
         ).scalar_one_or_none()
         if token is None or token.revoked_at is not None or token.expires_at <= now:
             raise Unauthorized("Session expired, please sign in again", code="REFRESH_INVALID")
-        if token.rotated_at is not None:
-            if now - token.rotated_at <= timedelta(seconds=settings.refresh_reuse_grace_seconds):
-                # Two tabs refreshed at once; the browser already holds the newer cookie.
-                raise AppError("REFRESH_ROTATED", "Refresh token was just rotated", 409)
+        # For a moment a used token still works: the answer that carried its successor is lost when
+        # a page is reloaded while it loads, and two tabs can refresh at the same time.
+        grace = timedelta(seconds=settings.refresh_reuse_grace_seconds)
+        if token.rotated_at is not None and now - token.rotated_at > grace:
             revoke_family = token.family_id
         else:
             user = await session.get(User, token.user_id)
             if user is None:
                 raise Unauthorized("Session expired, please sign in again", code="REFRESH_INVALID")
-            token.rotated_at = now
+            token.rotated_at = token.rotated_at or now
             return await _issue(
                 session, user, settings, family_id=token.family_id, user_agent=user_agent
             )
 
-    # Reuse of an old token outside the grace window: assume theft and kill the whole family.
+    # An old token after the grace period: assume theft and end every session of that login.
     async with db.session() as session, session.begin():
         await session.execute(
             update(RefreshToken)

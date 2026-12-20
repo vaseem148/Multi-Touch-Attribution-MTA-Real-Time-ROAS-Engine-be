@@ -1,11 +1,15 @@
 """Accounts and workspace administration: sessions, roles, members, settings, health, errors."""
 
+from datetime import UTC, datetime, timedelta
+
 import httpx
 from fastapi import FastAPI
+from sqlalchemy import update
 
 from app.core.config import Settings
 from app.core.db import Database
 from app.modules.alerts.service import DEFAULT_RULES
+from app.modules.auth.models import RefreshToken
 from app.modules.workspaces.models import Role
 
 from .conftest import WEB_ORIGIN
@@ -49,6 +53,35 @@ async def test_register_login_refresh_rotation_and_logout(
     assert signed_out.status_code == 204 and signed_out.content == b""
     client.cookies.set("nb_refresh", old, path="/api/auth")  # revoked by the logout
     assert (await client.post("/api/auth/refresh")).status_code == 401
+
+
+async def test_a_lost_refresh_answer_keeps_the_session_and_a_stolen_token_ends_it(
+    db: Database, client: httpx.AsyncClient
+) -> None:
+    """A page that is reloaded while it loads never stores the new cookie and sends the old one."""
+
+    async def refresh(token: str) -> httpx.Response:
+        client.cookies.clear()
+        client.cookies.set("nb_refresh", token, path="/api/auth")
+        return await client.post("/api/auth/refresh")
+
+    old = (await client.post("/api/auth/register", json=NEW)).cookies["nb_refresh"]
+    lost, kept = await refresh(old), await refresh(old)
+    assert lost.status_code == kept.status_code == 200
+    assert len({old, lost.cookies["nb_refresh"], kept.cookies["nb_refresh"]}) == 3
+    newest = await refresh(kept.cookies["nb_refresh"])
+    assert newest.status_code == 200
+
+    async with db.session() as session, session.begin():
+        await session.execute(
+            update(RefreshToken)
+            .where(RefreshToken.rotated_at.is_not(None))
+            .values(rotated_at=datetime.now(UTC) - timedelta(minutes=5))
+        )
+    replayed = await refresh(old)
+    assert replayed.status_code == 401
+    assert replayed.json()["error"]["code"] == "REFRESH_REUSED"
+    assert (await refresh(newest.cookies["nb_refresh"])).status_code == 401
 
 
 async def test_a_new_shop_is_ready_to_collect_and_to_warn(
